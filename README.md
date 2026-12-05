@@ -1,174 +1,113 @@
-# IncidentOps AI 🚨
-### Autonomous SRE Incident Triage System with Model Context Protocol (MCP) & LangGraph
+# IncidentOps 🔍
+### Autonomous Multi-MCP Repository Auditor with LangGraph, ChromaDB RAG & Full-Stack Observability
 
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-blue.svg)](https://www.python.org/downloads/)
+[![FastAPI](https://img.shields.io/badge/backend-FastAPI-009688.svg)](https://fastapi.tiangolo.com/)
+[![React](https://img.shields.io/badge/frontend-React%20%2B%20Tailwind-61DAFB.svg)](https://react.dev/)
 [![LangGraph](https://img.shields.io/badge/orchestration-LangGraph-orange.svg)](https://github.com/langchain-ai/langgraph)
-[![Model Context Protocol](https://img.shields.io/badge/MCP-FastMCP%20%2F%20Anthropic-purple.svg)](https://modelcontextprotocol.io/)
-[![PostgreSQL 16](https://img.shields.io/badge/database-PostgreSQL%20%7C%20SQLite-336791.svg)](https://www.postgresql.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![ChromaDB](https://img.shields.io/badge/RAG-ChromaDB-purple.svg)](https://www.trychroma.com/)
+[![PostgreSQL](https://img.shields.io/badge/database-PostgreSQL%20%7C%20SQLite-336791.svg)](https://www.postgresql.org/)
 
-> **IncidentOps AI** is an autonomous Site Reliability Engineering (SRE) agent designed to slash **MTTR (Mean Time to Resolution)** during critical production outages. Powered by the **Model Context Protocol (MCP)**, **LangGraph cyclical state machines**, and an **AST-based SQL guardrail compiler**, it autonomously diagnoses timeouts, resource starvations, and regressions across 5 observability layers and verifies performance recovery in real time.
-
----
-
-## 📸 Executive Terminal Showcase
-
-```
-🚨 IncidentOps AI: Autonomous SRE Incident Triage
-Model Context Protocol (MCP) • LangGraph ReAct Cycle • Semantic Cost Router • Zero-Trust Guardrails
-
-Target Alert: HTTP 504 Gateway Timeout during checkout on /api/v1/orders/recent
-Target Microservice: order-management-service (Production Cluster)
-
-✔ Autonomous ReAct Investigation Complete!
-
-🔍 Diagnostic Evidence Gathered (Multi-Layer Telemetry)
-┏━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
-┃ Sensor Layer         ┃ Diagnostic Findings & Telemetry                                              ┃
-┣━━━━━━━━━━━━━━━━━━━━━━╋━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┫
-┃ Microservice Logs    ┃ • QueuePool limit 20 overflow 10 reached, connection timed out               ┃
-┃ Host / System Health ┃ • CPU: 14.2% (Normal) | Memory: 58.4% (Avail: 4,096MB) | Disk: 45.0% [Healthy] ┃
-┃ Git Deploy History   ┃ • [a1b2c3d] 25 min ago: feat(orders): deploy v2.4 composite query            ┃
-┃ Slow Query Telemetry ┃ • /api/v1/orders/recent took 4,157.66ms: SELECT COUNT(*) FROM orders...      ┃
-┃ Database Schema (MCP)┃ • Table: orders | 5 columns | Missing composite index on created_at!        ┃
-┗━━━━━━━━━━━━━━━━━━━━━━┻━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛
-
-🎯 Autonomous Triage Decision
-Confidence Score : 96.5%
-Root Cause       : Unindexed full table scan on orders(created_at, status) saturating DB connection pool.
-Remediation Fix  : CREATE INDEX idx_orders_created_at_status ON orders(created_at, status);
-
-⚡ Empirical Performance Verification (Before vs After Remediation)
-┏━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━┓
-┃ Operational State   ┃ Query Latency (P99)┃ Database Access Method               ┃ Production SLA      ┃
-┣━━━━━━━━━━━━━━━━━━━━━╋━━━━━━━━━━━━━━━━━━━━╋━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━╋━━━━━━━━━━━━━━━━━━━━━┫
-┃ 🔴 Pre-Remediation  ┃ 4,157.66 ms        ┃ FULL TABLE SCAN (50,000 rows)        ┃ BREACHED (504 Error)┃
-┃ 🟢 Post-Remediation ┃ 3.18 ms            ┃ INDEX SCAN (idx_orders_created_at)   ┃ MET (<10ms SLA)     ┃
-┗━━━━━━━━━━━━━━━━━━━━━┻━━━━━━━━━━━━━━━━━━━━┻━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┻━━━━━━━━━━━━━━━━━━━━━┛
-🚀 Latency reduced by 99.92%! Incident mitigated within production SLA.
-```
+> **IncidentOps** is an autonomous AI code-auditing and security intelligence platform. Given any public GitHub repository URL or local project directory, it shallow-clones the codebase into an isolated workspace, orchestrates **6 specialized MCP servers concurrently** via a **LangGraph cyclical state machine**, indexes findings into **ChromaDB** for interactive **RAG Q&A**, persists per-user audit history in **PostgreSQL/SQLite**, and exports executive **PDF** security reports.
 
 ---
 
 ## 🏛️ System Architecture
 
-IncidentOps adopts a **Zero-Trust, Multi-Tier Microservice Architecture** ensuring LLMs never interact directly with database files or raw infrastructure:
-
 ```mermaid
-graph TD
-    Alert([🚨 PagerDuty / SRE Alert]) --> State[LangGraph Conversational State]
+flowchart TD
+    User["React + Tailwind UI (Slide-Over Drawers)"] -->|"REST API + JWT Auth"| FastAPI["FastAPI Backend (src/api/main.py)"]
+    FastAPI --> WS["Workspace Manager (Isolated OS Temp Shallow Clone)"]
+    FastAPI --> Graph["LangGraph Workflow (src/agent/graph.py)"]
 
-    subgraph "Core Agentic Engine"
-        State --> Router{Semantic LLM Router}
-        Router -->|Fast Telemetry / TIER 1| Haiku[Claude 3.5 Haiku]
-        Router -->|Deep Reasoning / TIER 2| Sonnet[Claude 3.5 Sonnet]
-        
-        Sonnet --> Reasoner[ReAct Reasoner Node]
-        Reasoner -->|Emits Tool Calls| ToolNode[LangGraph ToolNode]
-        ToolNode -->|Executes over Wire| Bridge[MCP Network Bridge]
-        Bridge -->|Returns Structured Output| Reasoner
-        Reasoner -->|Stopping Condition Met| PostMortem[Post-Mortem Synthesis]
+    subgraph "LangGraph Cyclical State Machine"
+        Init["init: Initialize State & Trace"] --> Reasoner["reasoner: Tier-2 LLM Planner"]
+        Reasoner -->|"Tool Calls"| Tools["tools: Concurrent asyncio.gather"]
+        Tools -->|"ToolMessages + Findings"| Reasoner
+        Reasoner -->|"Complete / Budget Reached"| Syn["synthesize: Executive Report"]
     end
 
-    subgraph "MCP Infrastructure Server (Port 8000)"
-        Bridge --> MCPServer[FastMCP Server]
-        MCPServer --> ASTGuard[AST SQL Validator - SQLGlot]
-        MCPServer --> PIIScrub[PII & Credential Scrubber]
-        
-        ASTGuard --> DB[(PostgreSQL 16 / SQLite)]
-        PIIScrub --> Logs[(Microservice Logs)]
-        MCPServer --> Sys[Host & Git Telemetry]
+    subgraph "6 Specialized MCP Servers (src/agent/mcp_bridge.py)"
+        Tools --> PyPI["PyPI Registry MCP (Live)"]
+        Tools --> CVE["CIRCL CVE Security MCP (Live)"]
+        Tools --> AST["AST Code Quality MCP (In-House)"]
+        Tools --> Secrets["Entropy Secret Scanner MCP (In-House)"]
+        Tools --> CICD["Docker & CI/CD Security MCP (In-House)"]
+        Tools --> Arch["Architecture Coupling Graph MCP (In-House)"]
     end
 
-    PostMortem --> HumanGate{Human-in-the-Loop Gate}
-    HumanGate -->|Approved| Remediation[Apply DDL Migration via MCP]
-    Remediation --> Benchmark[Empirical Latency Verification: 4,157ms -> 3.2ms]
+    Syn --> DB[("PostgreSQL / SQLite (Users, Audits, Traces)")]
+    Syn --> RAG[("ChromaDB Vector Store (RepoKnowledgeRAG)")]
+    DB --> PDF["ReportLab PDF Exporter"]
+    RAG --> Chat["Interactive Repo RAG Q&A"]
 ```
 
 ---
 
-## 🔑 Key Engineering Innovations
+## 🛠️ Core Capabilities
 
-### 1. Dual-Tier Semantic LLM Router & Cost Optimizer
-Routine log parsing and diagnostic tool formatting do not require \$15/million token frontier models.
-- **Tier 1 (Fast & Economical):** Dispatches to `claude-3-5-haiku` / `gpt-4o-mini` for routine telemetry and schema inspection.
-- **Tier 2 (Deep Reasoning):** Automatically escalates to `claude-3-5-sonnet` / `gpt-4o` for root-cause synthesis and post-mortem generation.
-- **Empirical Metric:** Cuts diagnostic token expenditures by **67.8%** per incident.
+### 1. 6 Specialized MCP Servers (Live + In-House)
+| MCP Server / Tool | Scope | What It Detects |
+| :--- | :--- | :--- |
+| **PyPI Registry MCP** | External (Cached) | Outdated dependencies, version drift, and upstream package advisories |
+| **CIRCL CVE Security MCP** | External (Cached) | Published CVEs, CVSS severity scores, and security advisories |
+| **AST Code Quality MCP** | In-House (`ast`) | Bare `except:` blocks, dangerous `eval()`/`exec()`, function/class metrics |
+| **Secret Scanner MCP** | In-House (Shannon Entropy) | High-entropy API keys, AWS/Slack/GitHub tokens, PEM private keys |
+| **Docker & CI/CD Security MCP** | In-House | Unpinned `:latest` Docker images, root containers, permissive `GITHUB_TOKEN` |
+| **Architecture Coupling MCP** | In-House (`ast`) | Internal module dependency graph and top fan-in hotspots |
 
-### 2. Zero-Trust AST SQL Guardrails (Compiler Safety)
-To prevent autonomous LLMs from executing destructive mutations (`DROP TABLE`, `DELETE`, `TRUNCATE`, or SQL injections), every proposed query is parsed into an Abstract Syntax Tree (AST) using **SQLGlot**:
-```python
-# AST Inspection enforces Read-Only invariant before database execution
-SQLValidator.assert_safe(sql, dialect="postgres")
-```
+### 2. Performance & Cost Telemetry
+- **Concurrent Tool Execution**: Batched tool calls execute in parallel via `asyncio.gather`.
+- **In-Memory Caching**: Deduplicates PyPI and CVE HTTP requests across thread pools.
+- **Tiered LLM Routing & Tracking**: Tracks token usage and USD cost per reasoning/synthesis turn.
 
-### 3. Native Model Context Protocol (MCP) Standards
-Rather than building brittle, proprietary tool functions, all 8 diagnostic capabilities are registered on an **Anthropic-standard FastMCP Server** over HTTP/SSE:
-- `inspect_db_schema`
-- `execute_safe_query`
-- `query_service_logs`
-- `analyze_slow_queries`
-- `inspect_system_metrics`
-- `check_recent_deployments`
-- `probe_network_endpoint`
-- `apply_database_fix`
-
-### 4. Empirical Closed-Loop Verification
-IncidentOps does not simply declare an incident "resolved." Upon human approval of the remediation DDL:
-1. It applies the migration safely via MCP.
-2. It re-runs the exact problematic endpoint query against the live database.
-3. It measures latency down to the millisecond, empirically proving recovery (**99.92% reduction**).
+### 3. Persistence, RAG Q&A & PDF Reporting
+- **PostgreSQL / SQLite Persistence**: Stores user accounts (JWT auth), audit reports, cost telemetry, execution trace spans, and MCP trajectories via SQLAlchemy.
+- **ChromaDB Repository RAG**: Automatically chunks and indexes each audit report and its MCP findings for context-aware follow-up Q&A (`POST /api/audit/chat`).
+- **One-Click PDF Export**: Generates stylized security and architecture reports via ReportLab (`GET /api/audits/{audit_id}/pdf`).
+- **Slide-Over UI Drawers**: Clean React interface with dedicated right-hand drawers for **Ask Repo RAG**, **MCP Trajectory** (filterable by server), **Execution Trace** (millisecond spans), and **Audit History**.
 
 ---
 
-## 🚀 Quickstart & Live Demo
+## 🚀 Quick Start
 
-### 1. Clone & Set Up Virtual Environment
-```bash
-git clone https://github.com/your-username/IncidentOps.git
-cd IncidentOps
-
+### 1. Backend Setup
+```powershell
+# Create and activate virtual environment
 python -m venv incidentops_env
-# Windows:
-.\incidentops_env\Scripts\activate
-# Mac / Linux:
-source incidentops_env/bin/activate
+.\incidentops_env\Scripts\Activate.ps1
 
+# Install Python dependencies
 pip install -r requirements.txt
+
+# Configure environment variables
+cp .env.example .env
+# Add your OPENAI_API_KEY (and optional ANTHROPIC_API_KEY, DATABASE_URL, JWT_SECRET) in .env
 ```
 
-### 2. Run the 1-Click Showcase Demo (Zero Setup Required)
-To see the full end-to-end autonomous triage workflow, empirical benchmarking, and cost analytics:
-```bash
-python demo.py
+### 2. Frontend Setup
+```powershell
+cd frontend
+npm install
+cd ..
 ```
 
-### 3. Run the Production Interactive CLI (Version 1)
-```bash
-python -m src.cli.app
+### 3. Run Both Servers
+**Terminal 1 — FastAPI Backend:**
+```powershell
+.\incidentops_env\Scripts\python -m uvicorn src.api.main:app --host 127.0.0.1 --port 8000 --reload --reload-dir src
 ```
 
-### 4. Run with Docker Compose (Version 2 - Multi-Container Stack)
-Boots PostgreSQL 16, the MCP Infrastructure Server, and the FastAPI Web Backend:
-```bash
-docker compose up
-```
-Open interactive Swagger API docs at `http://localhost:8080/docs`.
-
----
-
-## 🧪 Automated Testing & Evaluation Suite
-
-Run the full automated test suite covering AST SQL guardrails, PII scrubbers, and Semantic Router logic:
-```bash
-pytest tests/test_guardrails.py tests/test_router.py -v
+**Terminal 2 — React Frontend:**
+```powershell
+cd frontend
+npm run dev
 ```
 
-```
-============================= 24 passed in 0.35s ==============================
-```
+Open **`http://localhost:5173`** in your browser.
 
----
-
-## 📄 License
-Distributed under the MIT License. See `LICENSE` for more information.
+### Optional: CLI Mode
+You can also run an audit directly from the terminal:
+```powershell
+python -m src.cli.app "https://github.com/pallets/flask"
+```
