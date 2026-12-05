@@ -1,0 +1,31 @@
+# Secrets & Environment Variables
+.env
+.env.local
+.env.*.local
+
+# Python Virtual Environments & Caches
+incidentops_env/
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Local Databases & Vector Stores
+*.db
+*.sqlite
+*.sqlite3
+audit_chroma_db/
+downloaded_repos/
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+npm-debug.log*
+
+# IDE & OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
