@@ -13,6 +13,8 @@ from langchain_core.tools import tool
 
 from src.agent.workspace import get_active_workspace
 from src.agent.mcp_bridge import mcp_hub
+from src.guardrails.repo_guardrail import InputGuardrail, GuardrailViolationError
+from src.guardrails.pii_scrubber import PIIScrubber
 
 
 @tool
@@ -53,7 +55,11 @@ def read_repo_file(relative_path: str, max_lines: int = 150) -> str:
     Reads the content of any file in the repository (e.g. requirements.txt, main.py, README.md).
     """
     workspace = get_active_workspace()
-    target = (workspace / relative_path).resolve()
+    try:
+        target = InputGuardrail.assert_safe_workspace_path(workspace, workspace / relative_path)
+    except GuardrailViolationError as ge:
+        return str(ge)
+
     if not target.exists():
         return f"File '{relative_path}' not found in repository."
 
@@ -64,7 +70,7 @@ def read_repo_file(relative_path: str, max_lines: int = 150) -> str:
                 if idx > max_lines:
                     lines.append(f"... [{idx} truncated. Showing first {max_lines} lines]")
                     break
-                lines.append(f"{idx:4d} | {line.rstrip()}")
+                lines.append(f"{idx:4d} | {PIIScrubber.scrub(line.rstrip())}")
         return "\n".join(lines)
     except Exception as e:
         return f"Error reading file '{relative_path}': {str(e)}"

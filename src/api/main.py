@@ -30,6 +30,8 @@ from src.api.schemas import (
 )
 from src.rag.repo_rag import repo_rag
 from src.api.pdf_exporter import generate_audit_pdf
+from src.guardrails.repo_guardrail import InputGuardrail, GuardrailViolationError
+from src.guardrails.pii_scrubber import PIIScrubber
 from fastapi.responses import Response
 
 app = FastAPI(
@@ -127,9 +129,10 @@ async def trigger_audit(
     Clones the target GitHub repo and executes the LangGraph reasoning machine.
     Saves results to PostgreSQL / SQLite for the logged-in user.
     """
-    repo = request.repo_url.strip()
-    if not repo:
-        raise HTTPException(status_code=400, detail="Repository URL or path is required.")
+    try:
+        repo = InputGuardrail.validate_repo_target(request.repo_url)
+    except GuardrailViolationError as ge:
+        raise HTTPException(status_code=400, detail=str(ge))
 
     try:
         workspace = set_active_workspace(repo)
@@ -318,8 +321,10 @@ async def chat_with_audit_repo(
     RAG-powered interactive Q&A assistant for a specific audited repository.
     Retrieves semantic chunks from ChromaDB and answers using Tier-2 reasoning.
     """
-    if not req.question.strip():
-        raise HTTPException(status_code=400, detail="Question cannot be empty.")
+    try:
+        clean_question = InputGuardrail.validate_chat_question(req.question)
+    except GuardrailViolationError as ge:
+        raise HTTPException(status_code=400, detail=str(ge))
 
     # Ensure audit exists and belongs to the logged-in user
     audit = (
@@ -333,11 +338,11 @@ async def chat_with_audit_repo(
     res = await repo_rag.answer_question(
         audit_id=req.audit_id,
         repo_target=req.repo_target or audit.repo_target,
-        user_question=req.question
+        user_question=clean_question
     )
 
     return ChatAnswerResponse(
-        answer=res["answer"],
+        answer=PIIScrubber.scrub(res["answer"]),
         audit_id=req.audit_id,
         repo_target=res["repo_target"],
         sources_used=res["sources_used"]

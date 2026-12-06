@@ -17,6 +17,7 @@ from src.agent.tools import ALL_AUDITOR_TOOLS
 from src.router.dispatcher import get_model_chain, dispatcher
 from src.router.classifier import ModelTier
 from src.router.cost_tracker import cost_tracker
+from src.guardrails.pii_scrubber import PIIScrubber
 
 SYSTEM_PROMPT = """You are an Autonomous Principal Software Architect and Security Auditor.
 Your goal is to inspect the target repository, consult multiple specialized MCP servers, find real architectural/security/dependency issues, and provide concrete, actionable improvements.
@@ -123,7 +124,7 @@ async def tool_node(state: RepoAuditorState) -> Dict[str, Any]:
         else:
             res = f"Tool '{name}' not found."
 
-        res_str = str(res)
+        res_str = PIIScrubber.scrub(str(res))
         return (
             ToolMessage(content=res_str, name=name, tool_call_id=call_id),
             {"tool": name, "args": args, "result": res_str[:300]}
@@ -230,6 +231,6 @@ async def synthesize_node(state: RepoAuditorState) -> Dict[str, Any]:
 
     return {
         "messages": [response],
-        "audit_report_markdown": response.content,
+        "audit_report_markdown": PIIScrubber.scrub(response.content),
         "trace_spans": spans,
     }
