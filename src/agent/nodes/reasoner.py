@@ -14,7 +14,7 @@ from langchain_core.messages import SystemMessage, HumanMessage, AIMessage, Tool
 from src.config import settings
 from src.agent.state import RepoAuditorState
 from src.agent.tools import ALL_AUDITOR_TOOLS
-from src.router.dispatcher import get_model_chain, dispatcher
+from src.router.dispatcher import get_model_chain
 from src.router.classifier import ModelTier
 from src.router.cost_tracker import cost_tracker
 from src.guardrails.pii_scrubber import PIIScrubber
