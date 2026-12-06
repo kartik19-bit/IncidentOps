@@ -6,6 +6,7 @@ Connects to the standalone MCPServer (src/mcp/auditor_server.py) over SSE/JSON-R
 with an automatic in-process fallback if the SSE server is not running locally.
 """
 
+import inspect
 import json
 import os
 from typing import Any, Dict
@@ -74,10 +75,9 @@ class MultiMCPHub:
             "analyze_architecture": analyze_architecture,
         }[mcp_tool_name]
 
-        res = local_fn(**args)
-        if hasattr(res, "__await__"):
-            return await res
-        return res
+        if inspect.iscoroutinefunction(local_fn):
+            return await local_fn(**args)
+        return local_fn(**args)
 
 
 mcp_hub = MultiMCPHub()
