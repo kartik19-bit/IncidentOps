@@ -310,6 +310,73 @@ export default function App() {
     return f.tool.toLowerCase().includes(selectedToolFilter.toLowerCase());
   }) || [];
 
+  const computeAuditOverview = (auditData) => {
+    const findings = auditData?.mcp_findings || [];
+    const md = auditData?.audit_report_markdown || '';
+
+    // 1. Architecture & Code Quality
+    const archFinding = findings.find(f => f.tool.includes('arch'));
+    const qualityFindings = findings.filter(f => f.tool.includes('quality'));
+    const antiPatterns = qualityFindings.filter(f => {
+      const r = String(f.result || '');
+      return r.includes('Anti-pattern') || r.includes('High-risk') || r.includes('SyntaxError');
+    });
+    const gradeMatch = md.match(/(?:Architecture\s*Rating|Risk\s*Grade|Overall\s*Grade)\s*[:\-*]*\s*([A-F][+-]?|Low|Medium|High)/i);
+    let archTitle = gradeMatch ? `Rating: ${gradeMatch[1]}` : (antiPatterns.length === 0 ? 'Healthy' : `${antiPatterns.length} Smell(s)`);
+    let archDesc = archFinding
+      ? `Analyzed ${qualityFindings.length} source file(s) and module coupling graph.`
+      : qualityFindings.length > 0
+        ? `AST inspected ${qualityFindings.length} file(s); ${antiPatterns.length} anti-pattern warning(s).`
+        : 'Repository structure and module layout inspected.';
+
+    // 2. Security & CVE Advisories
+    const cveFindings = findings.filter(f => f.tool.includes('cve'));
+    const pypiFindings = findings.filter(f => f.tool.includes('pypi'));
+    const cveHits = cveFindings.filter(f => String(f.result || '').includes('cve_id'));
+    const pkgVulns = pypiFindings.filter(f => String(f.result || '').includes("'has_vulnerabilities': True"));
+    const totalAlerts = cveHits.length + pkgVulns.length;
+    const cveTitle = totalAlerts > 0
+      ? `${totalAlerts} Advisory Hit(s)`
+      : cveFindings.length + pypiFindings.length > 0
+        ? `Clean (${cveFindings.length + pypiFindings.length} Checked)`
+        : 'No CVE Scan';
+    const cveColor = totalAlerts > 0 ? 'text-rose-400' : 'text-emerald-400';
+    const cveDesc = totalAlerts > 0
+      ? `Detected ${cveHits.length} CVE match(es) and ${pkgVulns.length} vulnerable PyPI release(s).`
+      : `Verified ${pypiFindings.length} PyPI package(s) and ${cveFindings.length} CIRCL CVE query(s).`;
+
+    // 3. Secrets & Credentials
+    const secretFindings = findings.filter(f => f.tool.includes('secret'));
+    let secretsCount = 0;
+    let filesScanned = 0;
+    secretFindings.forEach(f => {
+      const r = String(f.result || '');
+      const secMatch = r.match(/'secrets_detected':\s*(\d+)/);
+      const filesMatch = r.match(/'files_scanned':\s*(\d+)/);
+      if (secMatch) secretsCount += parseInt(secMatch[1], 10);
+      if (filesMatch) filesScanned += parseInt(filesMatch[1], 10);
+    });
+    const secretTitle = secretFindings.length === 0
+      ? 'Not Scanned'
+      : secretsCount > 0
+        ? `${secretsCount} Exposed`
+        : 'Clean Entropy';
+    const secretColor = secretsCount > 0 ? 'text-rose-400' : 'text-white';
+    const secretDesc = secretFindings.length === 0
+      ? 'Secret scanner was not triggered for this audit.'
+      : secretsCount > 0
+        ? `Detected ${secretsCount} potential secret(s) across ${filesScanned} scanned file(s).`
+        : `Scanned ${filesScanned} file(s); no high-entropy keys or PEM blocks detected.`;
+
+    return {
+      archTitle, archDesc,
+      cveTitle, cveColor, cveDesc,
+      secretTitle, secretColor, secretDesc
+    };
+  };
+
+  const overview = data ? computeAuditOverview(data) : null;
+
   return (
     <div className="min-h-screen bg-[#07090e] text-gray-100 flex flex-col font-sans selection:bg-indigo-600 selection:text-white">
       
@@ -635,9 +702,9 @@ export default function App() {
                           <Gauge className="w-4 h-4 text-emerald-400" />
                           Architecture Health
                         </div>
-                        <div className="text-xl font-bold text-white mt-2">Grade A-</div>
+                        <div className="text-xl font-bold text-white mt-2">{overview?.archTitle}</div>
                         <p className="text-xs text-gray-400 mt-1 leading-relaxed">
-                          Clean layered framework layout. Modular core with isolated routers.
+                          {overview?.archDesc}
                         </p>
                       </div>
 
@@ -646,9 +713,9 @@ export default function App() {
                           <Bug className="w-4 h-4 text-rose-400" />
                           Security & CVE Advisories
                         </div>
-                        <div className="text-xl font-bold text-emerald-400 mt-2">No High CVEs</div>
+                        <div className={`text-xl font-bold mt-2 ${overview?.cveColor}`}>{overview?.cveTitle}</div>
                         <p className="text-xs text-gray-400 mt-1 leading-relaxed">
-                          Core dependencies verified against CIRCL CVE feed with zero unmitigated RCEs.
+                          {overview?.cveDesc}
                         </p>
                       </div>
 
@@ -657,9 +724,9 @@ export default function App() {
                           <KeyRound className="w-4 h-4 text-amber-400" />
                           Secrets & Credentials
                         </div>
-                        <div className="text-xl font-bold text-white mt-2">Clean Entropy</div>
+                        <div className={`text-xl font-bold mt-2 ${overview?.secretColor}`}>{overview?.secretTitle}</div>
                         <p className="text-xs text-gray-400 mt-1 leading-relaxed">
-                          No exposed high-entropy private keys, AWS tokens, or hardcoded API keys detected.
+                          {overview?.secretDesc}
                         </p>
                       </div>
                     </div>
