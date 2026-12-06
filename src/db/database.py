@@ -17,11 +17,14 @@ import hashlib
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional, List, Dict, Any
+from dotenv import load_dotenv
 from sqlalchemy import (
     create_engine, Column, Integer, String, Float, Text, DateTime, ForeignKey, Boolean
 )
 from sqlalchemy.orm import declarative_base, sessionmaker, relationship, Session
 from src.config import settings
+
+load_dotenv()
 
 Base = declarative_base()
 
@@ -71,25 +74,30 @@ class MCPTrajectoryRecord(Base):
     audit = relationship("AuditRecord", back_populates="trajectories")
 
 
-# Connect to PostgreSQL if configured, otherwise fallback to local SQLite
+# Connect to PostgreSQL if configured, otherwise fallback to appdata SQLite (outside repo)
+_appdata_dir = Path(os.getenv("LOCALAPPDATA", Path.home())) / "IncidentOps"
+_appdata_dir.mkdir(parents=True, exist_ok=True)
+_fallback_db_file = _appdata_dir / "audit_storage.db"
+
 raw_db_url = os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL")
 if raw_db_url:
     if raw_db_url.startswith("postgres://"):
         raw_db_url = raw_db_url.replace("postgres://", "postgresql://", 1)
     DB_URL = raw_db_url
 else:
-    db_file = Path(__file__).resolve().parent.parent.parent / "audit_storage.db"
-    DB_URL = f"sqlite:///{db_file}"
+    DB_URL = f"sqlite:///{_fallback_db_file}"
+
+DB_BACKEND = "postgresql" if DB_URL.startswith("postgresql") else "sqlite"
 
 try:
     engine = create_engine(DB_URL, echo=False)
     # Test connection
     with engine.connect() as conn:
         pass
-except Exception:
-    # If remote postgres fails to connect, fallback safely to local sqlite
-    db_file = Path(__file__).resolve().parent.parent.parent / "audit_storage.db"
-    DB_URL = f"sqlite:///{db_file}"
+except Exception as db_err:
+    print(f"[DB Warning] Could not connect to configured DB ({db_err}); falling back to SQLite at {_fallback_db_file}")
+    DB_URL = f"sqlite:///{_fallback_db_file}"
+    DB_BACKEND = "sqlite"
     engine = create_engine(DB_URL, echo=False)
 
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)

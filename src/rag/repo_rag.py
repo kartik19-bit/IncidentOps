@@ -20,17 +20,24 @@ from src.router.dispatcher import get_model_chain
 from src.router.classifier import ModelTier
 from langchain_core.messages import SystemMessage, HumanMessage
 
-CHROMA_PERSIST_DIR = Path(__file__).resolve().parent.parent.parent / "audit_chroma_db"
+_default_chroma_dir = Path(os.getenv("LOCALAPPDATA", Path.home())) / "IncidentOps" / "chroma_db"
+CHROMA_PERSIST_DIR = Path(os.getenv("CHROMA_PERSIST_DIR", str(_default_chroma_dir)))
 CHROMA_PERSIST_DIR.mkdir(parents=True, exist_ok=True)
 
 
 class RepoKnowledgeRAG:
     """
     Manages vector storage and semantic Q&A for audited repositories.
+    Supports remote ChromaDB HttpClient (via CHROMA_HOST/CHROMA_PORT) or local PersistentClient outside the repo.
     """
 
     def __init__(self):
-        self.client = chromadb.PersistentClient(path=str(CHROMA_PERSIST_DIR))
+        chroma_host = os.getenv("CHROMA_HOST")
+        chroma_port = int(os.getenv("CHROMA_PORT", "8001"))
+        if chroma_host:
+            self.client = chromadb.HttpClient(host=chroma_host, port=chroma_port)
+        else:
+            self.client = chromadb.PersistentClient(path=str(CHROMA_PERSIST_DIR))
         self.collection = self.client.get_or_create_collection(
             name="repo_audit_knowledge",
             metadata={"description": "Audited repositories, MCP findings, and architectural reports"}

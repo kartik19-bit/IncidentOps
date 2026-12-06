@@ -20,9 +20,9 @@ from src.agent.graph import repo_auditor_agent
 from src.agent.workspace import set_active_workspace, get_active_workspace
 from src.router.cost_tracker import cost_tracker
 from src.db.database import (
-    get_db, User, AuditRecord, MCPTrajectoryRecord, hash_password, verify_password
+    get_db, User, AuditRecord, MCPTrajectoryRecord, hash_password, verify_password, DB_BACKEND
 )
-from src.api.auth import create_access_token, get_current_user_optional
+from src.api.auth import create_access_token, get_current_user_optional, get_current_user
 from src.api.schemas import (
     AuditRequest, AuditResponse, MCPFinding, CostMetrics, TraceSpan,
     UserRegisterRequest, UserLoginRequest, AuthResponse, AuditHistorySummary,
@@ -52,7 +52,7 @@ FRONTEND_DIST = Path(__file__).resolve().parent.parent.parent / "frontend" / "di
 
 @app.get("/health")
 async def health_check():
-    return {"status": "ok", "service": "Multi-MCP Repo Auditor v2"}
+    return {"status": "ok", "service": "Multi-MCP Repo Auditor v2", "database": DB_BACKEND}
 
 
 # ==========================================
@@ -119,11 +119,11 @@ def get_me(user: Optional[User] = Depends(get_current_user_optional)):
 @app.post("/api/audit", response_model=AuditResponse)
 async def trigger_audit(
     request: AuditRequest,
-    current_user: Optional[User] = Depends(get_current_user_optional),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     """
-    Triggers an autonomous Multi-MCP repository audit.
+    Triggers an autonomous Multi-MCP repository audit (requires authenticated user).
     Clones the target GitHub repo and executes the LangGraph reasoning machine.
     Saves results to PostgreSQL / SQLite for the logged-in user.
     """
@@ -231,15 +231,17 @@ async def trigger_audit(
 
 @app.get("/api/audits/history", response_model=List[AuditHistorySummary])
 def get_audit_history(
-    current_user: Optional[User] = Depends(get_current_user_optional),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
-    """Returns past audits saved for the current user (or public ones if guest)."""
-    query = db.query(AuditRecord)
-    if current_user:
-        query = query.filter(AuditRecord.user_id == current_user.id)
-    
-    audits = query.order_by(AuditRecord.created_at.desc()).limit(20).all()
+    """Returns past audits saved strictly for the currently authenticated user."""
+    audits = (
+        db.query(AuditRecord)
+        .filter(AuditRecord.user_id == current_user.id)
+        .order_by(AuditRecord.created_at.desc())
+        .limit(20)
+        .all()
+    )
     return [
         AuditHistorySummary(
             id=a.id,
@@ -254,10 +256,18 @@ def get_audit_history(
 
 
 @app.get("/api/audits/{audit_id}", response_model=AuditResponse)
-def get_audit_by_id(audit_id: int, db: Session = Depends(get_db)):
-    audit = db.query(AuditRecord).filter(AuditRecord.id == audit_id).first()
+def get_audit_by_id(
+    audit_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    audit = (
+        db.query(AuditRecord)
+        .filter(AuditRecord.id == audit_id, AuditRecord.user_id == current_user.id)
+        .first()
+    )
     if not audit:
-        raise HTTPException(status_code=404, detail="Audit not found.")
+        raise HTTPException(status_code=404, detail="Audit not found or access denied.")
 
     findings = [
         MCPFinding(
@@ -301,7 +311,7 @@ def get_audit_by_id(audit_id: int, db: Session = Depends(get_db)):
 @app.post("/api/audit/chat", response_model=ChatAnswerResponse)
 async def chat_with_audit_repo(
     req: ChatQuestionRequest,
-    current_user: Optional[User] = Depends(get_current_user_optional),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     """
@@ -311,10 +321,14 @@ async def chat_with_audit_repo(
     if not req.question.strip():
         raise HTTPException(status_code=400, detail="Question cannot be empty.")
 
-    # Ensure audit exists
-    audit = db.query(AuditRecord).filter(AuditRecord.id == req.audit_id).first()
+    # Ensure audit exists and belongs to the logged-in user
+    audit = (
+        db.query(AuditRecord)
+        .filter(AuditRecord.id == req.audit_id, AuditRecord.user_id == current_user.id)
+        .first()
+    )
     if not audit:
-        raise HTTPException(status_code=404, detail="Audit record not found.")
+        raise HTTPException(status_code=404, detail="Audit record not found or access denied.")
 
     res = await repo_rag.answer_question(
         audit_id=req.audit_id,
@@ -331,13 +345,21 @@ async def chat_with_audit_repo(
 
 
 @app.get("/api/audits/{audit_id}/pdf")
-def download_audit_pdf(audit_id: int, db: Session = Depends(get_db)):
+def download_audit_pdf(
+    audit_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
     """
-    Generates and downloads a branded PDF security and architecture report.
+    Generates and downloads a branded PDF security and architecture report for the owning user.
     """
-    audit = db.query(AuditRecord).filter(AuditRecord.id == audit_id).first()
+    audit = (
+        db.query(AuditRecord)
+        .filter(AuditRecord.id == audit_id, AuditRecord.user_id == current_user.id)
+        .first()
+    )
     if not audit:
-        raise HTTPException(status_code=404, detail="Audit record not found.")
+        raise HTTPException(status_code=404, detail="Audit record not found or access denied.")
 
     mcp_findings = [
         {"tool": t.tool_name, "args": t.query_target, "result": t.finding_summary}

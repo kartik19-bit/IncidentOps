@@ -121,15 +121,22 @@ export default function App() {
   };
 
   const loadHistory = async () => {
+    if (!token) {
+      setHistory([]);
+      return;
+    }
     try {
-      const headers = token ? { Authorization: `Bearer ${token}` } : {};
-      const res = await fetch(`${API_BASE_URL}/api/audits/history`, { headers });
+      const res = await fetch(`${API_BASE_URL}/api/audits/history`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
       if (res.ok) {
         const hist = await res.json();
         setHistory(hist);
+      } else {
+        setHistory([]);
       }
     } catch {
-      // silent
+      setHistory([]);
     }
   };
 
@@ -166,10 +173,20 @@ export default function App() {
     localStorage.removeItem('token');
     setToken('');
     setCurrentUser(null);
+    setData(null);
+    setHistory([]);
+    setHistoryDrawerOpen(false);
+    setChatDrawerOpen(false);
+    setTrajectoryDrawerOpen(false);
+    setTracingDrawerOpen(false);
   };
 
   const handleAudit = async (e) => {
     e?.preventDefault();
+    if (!currentUser || !token) {
+      setAuthModalOpen(true);
+      return;
+    }
     if (!repoUrl.trim()) return;
 
     setLoading(true);
@@ -208,9 +225,12 @@ export default function App() {
   };
 
   const loadPastAudit = async (auditId) => {
+    if (!token) return;
     try {
       setLoading(true);
-      const res = await fetch(`${API_BASE_URL}/api/audits/${auditId}`);
+      const res = await fetch(`${API_BASE_URL}/api/audits/${auditId}`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
       if (res.ok) {
         const audit = await res.json();
         setData(audit);
@@ -222,6 +242,8 @@ export default function App() {
           }
         ]);
         setHistoryDrawerOpen(false);
+      } else {
+        setError('Could not load past audit (access denied).');
       }
     } catch (err) {
       setError('Could not load past audit.');
@@ -271,9 +293,25 @@ export default function App() {
     }
   };
 
-  const downloadPdf = () => {
-    if (!data?.audit_id) return;
-    window.open(`${API_BASE_URL}/api/audits/${data.audit_id}/pdf`, '_blank');
+  const downloadPdf = async () => {
+    if (!data?.audit_id || !token) return;
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/audits/${data.audit_id}/pdf`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (!res.ok) throw new Error('Failed to download PDF');
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `audit_report_#${data.audit_id}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      setError(err.message);
+    }
   };
 
   const copyReport = () => {
@@ -450,13 +488,15 @@ export default function App() {
               </>
             )}
 
-            <button
-              onClick={() => setHistoryDrawerOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-gray-900 hover:bg-gray-800 text-gray-300 border border-gray-800 transition-all cursor-pointer"
-            >
-              <History className="w-3.5 h-3.5 text-gray-400" />
-              <span className="hidden sm:inline">History</span>
-            </button>
+            {currentUser && (
+              <button
+                onClick={() => setHistoryDrawerOpen(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-gray-900 hover:bg-gray-800 text-gray-300 border border-gray-800 transition-all cursor-pointer"
+              >
+                <History className="w-3.5 h-3.5 text-gray-400" />
+                <span className="hidden sm:inline">My History ({history.length})</span>
+              </button>
+            )}
 
             {currentUser ? (
               <div className="flex items-center space-x-2 bg-indigo-950/50 border border-indigo-800/50 px-3 py-1.5 rounded-lg">
@@ -497,20 +537,26 @@ export default function App() {
                 type="text"
                 value={repoUrl}
                 onChange={(e) => setRepoUrl(e.target.value)}
-                placeholder="Enter GitHub URL (e.g. https://github.com/tiangolo/fastapi)..."
-                disabled={loading}
-                className="w-full pl-11 pr-4 py-3 bg-gray-950/90 border border-gray-800 rounded-xl text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 focus:border-indigo-500 transition-all font-mono"
+                placeholder={currentUser ? "Enter GitHub URL (e.g. https://github.com/tiangolo/fastapi)..." : "Sign in to unlock repository auditing..."}
+                disabled={loading || !currentUser}
+                className="w-full pl-11 pr-4 py-3 bg-gray-950/90 border border-gray-800 rounded-xl text-sm text-gray-100 placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/50 focus:border-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed transition-all font-mono"
               />
             </div>
             <button
               type="submit"
-              disabled={loading}
-              className="inline-flex items-center justify-center px-6 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white text-sm font-semibold shadow-lg shadow-indigo-600/30 transition-all cursor-pointer min-w-[210px]"
+              disabled={loading || !currentUser}
+              title={!currentUser ? "Please sign in first to audit a repository" : "Start Multi-MCP Audit"}
+              className="inline-flex items-center justify-center px-6 py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 disabled:opacity-45 disabled:cursor-not-allowed text-white text-sm font-semibold shadow-lg shadow-indigo-600/30 transition-all cursor-pointer min-w-[210px]"
             >
               {loading ? (
                 <>
                   <Loader2 className="w-4 h-4 mr-2 animate-spin text-white" />
                   Auditing & Indexing...
+                </>
+              ) : !currentUser ? (
+                <>
+                  <Lock className="w-4 h-4 mr-2 text-indigo-200" />
+                  Sign In to Audit
                 </>
               ) : (
                 <>
@@ -520,6 +566,22 @@ export default function App() {
               )}
             </button>
           </form>
+
+          {!currentUser && (
+            <div className="mt-3 p-3 rounded-xl bg-indigo-950/40 border border-indigo-800/50 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-xs text-indigo-200">
+                <Lock className="w-4 h-4 text-indigo-400 shrink-0" />
+                <span>Authentication required. Sign in or create an account to audit repositories and access your private audit history.</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAuthModalOpen(true)}
+                className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold shrink-0 cursor-pointer transition-all"
+              >
+                Sign In / Register
+              </button>
+            </div>
+          )}
 
           {/* Quick Preset Buttons */}
           <div className="mt-3.5 flex items-center gap-2 flex-wrap text-xs text-gray-400">

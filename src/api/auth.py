@@ -47,3 +47,18 @@ def get_current_user_optional(
         return user
     except Exception:
         return None
+
+
+def get_current_user(
+    token: Optional[str] = Depends(oauth2_scheme),
+    db: Session = Depends(get_db)
+) -> User:
+    """Strictly requires a valid JWT token and returns the authenticated User."""
+    user = get_current_user_optional(token=token, db=db)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required. Please sign in to continue.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return user
