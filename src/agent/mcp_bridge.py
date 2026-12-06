@@ -14,6 +14,7 @@ Connects the repository auditor agent to 6 specialized MCP Servers:
 import ast
 import json
 import asyncio
+import os
 import re
 import math
 import urllib.request
@@ -22,7 +23,12 @@ from typing import Dict, Any, List, Optional
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 
+from mcp import ClientSession
+from mcp.client.sse import sse_client
+
 from src.agent.workspace import get_active_workspace
+
+MCP_SSE_URL = os.getenv("MCP_SSE_URL", "http://127.0.0.1:8002/sse")
 
 _EXECUTOR = ThreadPoolExecutor(max_workers=10)
 _PYPI_CACHE: Dict[str, Dict[str, Any]] = {}
@@ -48,22 +54,56 @@ class MultiMCPHub:
     """
 
     async def call_tool(self, server_name: str, tool_name: str, arguments: Dict[str, Any] = None) -> Any:
-        args = arguments or {}
+        args = dict(arguments or {})
+
+        # Map logical server_name to the real MCPServer tool name over SSE
+        server_to_mcp_tool = {
+            "pypi_registry": "query_pypi_registry",
+            "cve_security": "query_cve_vulnerabilities",
+            "code_quality": "analyze_code_quality",
+            "secret_scanner": "scan_for_secrets",
+            "cicd_audit": "audit_cicd_and_docker",
+            "arch_dependency": "analyze_architecture",
+        }
+        mcp_tool_name = server_to_mcp_tool.get(server_name)
+        if not mcp_tool_name:
+            return {"error": f"Unknown MCP server: {server_name}"}
+
+        # Inject explicit workspace_path for local-repo tools so separate MCP processes stay stateless
+        if server_name in ("code_quality", "secret_scanner", "cicd_audit", "arch_dependency"):
+            args.setdefault("workspace_path", str(get_active_workspace()))
+
+        # 1. Primary: Real MCP JSON-RPC call over SSE (mcp.client.sse)
+        sse_url = os.getenv("MCP_SSE_URL", MCP_SSE_URL)
+        try:
+            async with sse_client(sse_url, timeout=5.0, sse_read_timeout=30.0) as (read, write):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    result = await session.call_tool(mcp_tool_name, args)
+                    if result.content and hasattr(result.content[0], "text"):
+                        text = result.content[0].text
+                        try:
+                            return json.loads(text)
+                        except Exception:
+                            return {"result": text}
+                    return {"status": "completed"}
+        except Exception as sse_err:
+            # 2. Graceful fallback if standalone SSE server is not running
+            if os.getenv("MCP_STRICT_SSE", "").lower() == "true":
+                return {"error": f"MCP SSE server unreachable at {sse_url}: {sse_err}"}
 
         if server_name == "pypi_registry":
             return await self._query_pypi(args.get("package_name", ""))
         elif server_name == "cve_security":
             return await self._query_cve(args.get("keyword_or_cve", ""))
         elif server_name == "code_quality":
-            return self._analyze_code_quality(args.get("relative_path", ""))
+            return self._analyze_code_quality(args.get("relative_path", ""), workspace_path=args.get("workspace_path", ""))
         elif server_name == "secret_scanner":
-            return self._scan_for_secrets(args.get("target_path", ""))
+            return self._scan_for_secrets(args.get("target_path", ""), workspace_path=args.get("workspace_path", ""))
         elif server_name == "cicd_audit":
-            return self._audit_cicd_and_docker()
+            return self._audit_cicd_and_docker(workspace_path=args.get("workspace_path", ""))
         elif server_name == "arch_dependency":
-            return self._analyze_architecture()
-        else:
-            return {"error": f"Unknown MCP server: {server_name}"}
+            return self._analyze_architecture(workspace_path=args.get("workspace_path", ""))
 
     async def _query_pypi(self, package_name: str) -> Dict[str, Any]:
         """Online MCP Server 1: PyPI live registry + OSV.dev pinned-version vulnerability check."""
@@ -203,9 +243,16 @@ class MultiMCPHub:
             _CVE_CACHE[clean] = res
             return res
 
-    def _analyze_code_quality(self, relative_path: str) -> Dict[str, Any]:
+    def _resolve_workspace(self, workspace_path: str = "") -> Path:
+        if workspace_path:
+            p = Path(workspace_path).resolve()
+            if p.exists():
+                return p
+        return get_active_workspace()
+
+    def _analyze_code_quality(self, relative_path: str, workspace_path: str = "") -> Dict[str, Any]:
         """Local In-House MCP Server 3: AST Code Quality & Anti-Pattern Inspector."""
-        workspace = get_active_workspace()
+        workspace = self._resolve_workspace(workspace_path)
         
         target = (workspace / relative_path).resolve()
         if not target.exists() and (workspace / "src" / relative_path).exists():
@@ -248,9 +295,9 @@ class MultiMCPHub:
         except Exception as e:
             return {"file": relative_path, "error": str(e)}
 
-    def _scan_for_secrets(self, target_path: str = "") -> Dict[str, Any]:
+    def _scan_for_secrets(self, target_path: str = "", workspace_path: str = "") -> Dict[str, Any]:
         """Local In-House MCP Server 4: High-Entropy & Hardcoded Secret Detector."""
-        workspace = get_active_workspace()
+        workspace = self._resolve_workspace(workspace_path)
         secret_findings = []
         
         secret_patterns = [
@@ -305,9 +352,9 @@ class MultiMCPHub:
             "findings": secret_findings[:8]
         }
 
-    def _audit_cicd_and_docker(self) -> Dict[str, Any]:
+    def _audit_cicd_and_docker(self, workspace_path: str = "") -> Dict[str, Any]:
         """Local In-House MCP Server 5: Docker & CI/CD Security Auditor."""
-        workspace = get_active_workspace()
+        workspace = self._resolve_workspace(workspace_path)
         findings = []
 
         # Check Dockerfile
@@ -348,9 +395,9 @@ class MultiMCPHub:
             "findings": findings or ["No critical CI/CD or Docker container misconfigurations identified."]
         }
 
-    def _analyze_architecture(self) -> Dict[str, Any]:
+    def _analyze_architecture(self, workspace_path: str = "") -> Dict[str, Any]:
         """Local In-House MCP Server 6: Architecture & Module Coupling Graph."""
-        workspace = get_active_workspace()
+        workspace = self._resolve_workspace(workspace_path)
         py_files = list(workspace.rglob("*.py"))
         # Filter test and build dirs
         py_files = [f for f in py_files if not any(x in f.parts for x in ["tests", "test", ".venv", "venv", "build"])]

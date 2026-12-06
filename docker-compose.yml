@@ -38,7 +38,24 @@ services:
       - incidentops-net
 
   # ========================================================
-  # 3. FastAPI + LangGraph + Multi-MCP Backend
+  # 3. Real MCP SSE Server (JSON-RPC 2.0 over HTTP/SSE)
+  # ========================================================
+  mcp-server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: incidentops-mcp-server
+    command: python -m src.mcp.auditor_server --host 0.0.0.0 --port 8002
+    ports:
+      - "8002:8002"
+    volumes:
+      - repo_cache:/tmp/incidentops_repo_cache
+    restart: unless-stopped
+    networks:
+      - incidentops-net
+
+  # ========================================================
+  # 4. FastAPI + LangGraph Backend (MCP Client)
   # ========================================================
   backend:
     build:
@@ -53,10 +70,16 @@ services:
       - DATABASE_URL=postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres-db:5432/${POSTGRES_DB:-incidentops}
       - CHROMA_HOST=chromadb
       - CHROMA_PORT=8000
+      - MCP_SSE_URL=http://mcp-server:8002/sse
+      - MCP_STRICT_SSE=true
+    volumes:
+      - repo_cache:/tmp/incidentops_repo_cache
     depends_on:
       postgres-db:
         condition: service_healthy
       chromadb:
+        condition: service_started
+      mcp-server:
         condition: service_started
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
@@ -91,3 +114,4 @@ networks:
 volumes:
   pgdata:
   chroma_data:
+  repo_cache:
