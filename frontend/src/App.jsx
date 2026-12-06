@@ -321,7 +321,8 @@ export default function App() {
       const r = String(f.result || '');
       return r.includes('Anti-pattern') || r.includes('High-risk') || r.includes('SyntaxError');
     });
-    const gradeMatch = md.match(/(?:Architecture\s*Rating|Risk\s*Grade|Overall\s*Grade)\s*[:\-*]*\s*([A-F][+-]?|Low|Medium|High)/i);
+    const cleanMd = md.replace(/\*\*/g, '');
+    const gradeMatch = cleanMd.match(/(?:Architecture\s*Rating|Overall\s*Grade|Risk\s*Grade)\s*[:\-]\s*(?:Grade\s*)?([A-F][+-]?|Low|Medium|High)\b/);
     let archTitle = gradeMatch ? `Rating: ${gradeMatch[1]}` : (antiPatterns.length === 0 ? 'Healthy' : `${antiPatterns.length} Smell(s)`);
     let archDesc = archFinding
       ? `Analyzed ${qualityFindings.length} source file(s) and module coupling graph.`
