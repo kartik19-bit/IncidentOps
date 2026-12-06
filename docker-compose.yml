@@ -1,9 +1,6 @@
-version: '3.8'
-
 services:
   # ========================================================
-  # Service 1: PostgreSQL 16 Production Database (Version 2)
-  # Persistent volume backed database storing synthetic orders.
+  # 1. PostgreSQL 16 (Users, Audits, Traces, Trajectories)
   # ========================================================
   postgres-db:
     image: postgres:16-alpine
@@ -13,11 +10,11 @@ services:
     environment:
       - POSTGRES_USER=postgres
       - POSTGRES_PASSWORD=postgres
-      - POSTGRES_DB=ecommerce_prod
+      - POSTGRES_DB=incidentops
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d incidentops"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -25,80 +22,72 @@ services:
       - incidentops-net
 
   # ========================================================
-  # Service 2: Independent MCP Infrastructure Server
-  # Runs on port 8000, exposes SSE tools with AST guardrails.
-  # Pluggable: connect to PostgreSQL or fallback SQLite.
+  # 2. ChromaDB Vector Server (Repo Audit RAG Embeddings)
   # ========================================================
-  mcp-server:
-    build: .
-    container_name: incidentops-mcp-server
-    command: python start_mcp_server.py
+  chromadb:
+    image: chromadb/chroma:latest
+    container_name: incidentops-chromadb
+    ports:
+      - "8001:8000"
+    environment:
+      - IS_PERSISTENT=TRUE
+      - ANONYMIZED_TELEMETRY=FALSE
+    volumes:
+      - chroma_data:/chroma/chroma
+    networks:
+      - incidentops-net
+
+  # ========================================================
+  # 3. FastAPI + LangGraph + Multi-MCP Backend
+  # ========================================================
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: incidentops-backend
     ports:
       - "8000:8000"
+    env_file:
+      - .env
     environment:
-      - MCP_SERVER_HOST=0.0.0.0
-      - MCP_SERVER_PORT=8000
-      - DB_ENGINE=postgres
-      - POSTGRES_HOST=postgres-db
-      - POSTGRES_PORT=5432
-      - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=postgres
-      - POSTGRES_DB=ecommerce_prod
+      - DATABASE_URL=postgresql://postgres:postgres@postgres-db:5432/incidentops
+      - CHROMA_HOST=chromadb
+      - CHROMA_PORT=8000
     depends_on:
       postgres-db:
         condition: service_healthy
-    volumes:
-      - mcp-data:/app/demo_data
+      chromadb:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     restart: unless-stopped
     networks:
       - incidentops-net
 
   # ========================================================
-  # Service 3: FastAPI Backend Server (Version 2)
-  # Provides REST API and web streaming endpoints.
+  # 4. React + Nginx Frontend (Reverse Proxies /api -> Backend)
   # ========================================================
-  api-server:
-    build: .
-    container_name: incidentops-api-server
-    command: python -m uvicorn src.api.main:app --host 0.0.0.0 --port 8080 --reload
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: incidentops-frontend
     ports:
-      - "8080:8080"
-    environment:
-      - MCP_SERVER_HOST=mcp-server
-      - MCP_SERVER_PORT=8000
-      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      - "5173:80"
     depends_on:
-      - mcp-server
+      backend:
+        condition: service_healthy
     restart: unless-stopped
     networks:
       - incidentops-net
-
-  # ========================================================
-  # Service 4: Interactive CLI Runner (Version 1)
-  # Invoked on demand via:
-  # docker compose run --rm agent-cli
-  # ========================================================
-  agent-cli:
-    build: .
-    container_name: incidentops-agent-cli
-    command: python -m src.cli.app
-    environment:
-      - MCP_SERVER_HOST=mcp-server
-      - MCP_SERVER_PORT=8000
-      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
-    depends_on:
-      - mcp-server
-    stdin_open: true
-    tty: true
-    networks:
-      - incidentops-net
-
-volumes:
-  mcp-data:
-    driver: local
-  pgdata:
-    driver: local
 
 networks:
   incidentops-net:
     driver: bridge
+
+volumes:
+  pgdata:
+  chroma_data:

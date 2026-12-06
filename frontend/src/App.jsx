@@ -45,7 +45,7 @@ import {
   Bot
 } from 'lucide-react';
 
-const API_BASE_URL = window.location.port === '8000' ? '' : 'http://127.0.0.1:8000';
+const API_BASE_URL = '';
 
 export default function App() {
   const [repoUrl, setRepoUrl] = useState('https://github.com/pallets/flask');
