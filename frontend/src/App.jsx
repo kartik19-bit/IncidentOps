@@ -285,7 +285,7 @@ export default function App() {
 
   const getToolMeta = (tool) => {
     const t = tool.toLowerCase();
-    if (t.includes('pypi')) return { label: 'PyPI Registry', color: 'text-cyan-400 bg-cyan-950/40 border-cyan-800/60', icon: Server };
+    if (t.includes('pypi') || t.includes('package_registry')) return { label: 'PyPI Registry', color: 'text-cyan-400 bg-cyan-950/40 border-cyan-800/60', icon: Server };
     if (t.includes('cve')) return { label: 'CVE Security', color: 'text-rose-400 bg-rose-950/40 border-rose-800/60', icon: Bug };
     if (t.includes('quality') || t.includes('ast')) return { label: 'AST Code Quality', color: 'text-emerald-400 bg-emerald-950/40 border-emerald-800/60', icon: Code2 };
     if (t.includes('secret')) return { label: 'Secret Scanner', color: 'text-amber-400 bg-amber-950/40 border-amber-800/60', icon: KeyRound };
@@ -307,7 +307,9 @@ export default function App() {
 
   const filteredFindings = data?.mcp_findings?.filter(f => {
     if (selectedToolFilter === 'ALL') return true;
-    return f.tool.toLowerCase().includes(selectedToolFilter.toLowerCase());
+    const t = f.tool.toLowerCase();
+    if (selectedToolFilter === 'pypi') return t.includes('pypi') || t.includes('package_registry');
+    return t.includes(selectedToolFilter.toLowerCase());
   }) || [];
 
   const computeAuditOverview = (auditData) => {
@@ -332,7 +334,7 @@ export default function App() {
 
     // 2. Security & CVE Advisories
     const cveFindings = findings.filter(f => f.tool.includes('cve'));
-    const pypiFindings = findings.filter(f => f.tool.includes('pypi'));
+    const pypiFindings = findings.filter(f => f.tool.includes('pypi') || f.tool.includes('package_registry'));
     const cveHits = cveFindings.filter(f => String(f.result || '').includes('cve_id'));
     const pkgVulns = pypiFindings.filter(f => String(f.result || '').includes("'has_vulnerabilities': True"));
     const totalAlerts = cveHits.length + pkgVulns.length;

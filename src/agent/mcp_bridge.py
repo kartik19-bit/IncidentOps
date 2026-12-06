@@ -66,13 +66,22 @@ class MultiMCPHub:
             return {"error": f"Unknown MCP server: {server_name}"}
 
     async def _query_pypi(self, package_name: str) -> Dict[str, Any]:
-        """Online MCP Server 1: PyPI live registry inspection with in-memory caching."""
+        """Online MCP Server 1: PyPI live registry + OSV.dev pinned-version vulnerability check."""
         if not package_name:
             return {"error": "package_name required"}
 
-        pkg_clean = package_name.split("==")[0].split(">=")[0].split("<=")[0].split("~=")[0].strip()
-        if pkg_clean in _PYPI_CACHE:
-            return _PYPI_CACHE[pkg_clean]
+        raw = package_name.strip()
+        pinned_version = None
+        if "==" in raw:
+            pkg_clean, pinned_version = raw.split("==", 1)
+            pkg_clean = pkg_clean.strip()
+            pinned_version = pinned_version.strip()
+        else:
+            pkg_clean = raw.split(">=")[0].split("<=")[0].split("~=")[0].strip()
+
+        cache_key = f"{pkg_clean}=={pinned_version}" if pinned_version else pkg_clean
+        if cache_key in _PYPI_CACHE:
+            return _PYPI_CACHE[cache_key]
 
         url = f"https://pypi.org/pypi/{pkg_clean}/json"
         loop = asyncio.get_running_loop()
@@ -82,34 +91,91 @@ class MultiMCPHub:
             with urllib.request.urlopen(req, timeout=3.0) as resp:
                 data = json.loads(resp.read().decode())
                 info = data.get("info", {})
+                latest = info.get("version")
+                vulns = data.get("vulnerabilities", [])
+
+                # Check OSV.dev for exact pinned version vulnerabilities
+                osv_vulns = []
+                if pinned_version:
+                    try:
+                        osv_payload = json.dumps({
+                            "version": pinned_version,
+                            "package": {"name": pkg_clean, "ecosystem": "PyPI"}
+                        }).encode()
+                        osv_req = urllib.request.Request(
+                            "https://api.osv.dev/v1/query",
+                            data=osv_payload,
+                            headers={"Content-Type": "application/json", "User-Agent": "MultiMCP-Auditor/2.0"}
+                        )
+                        with urllib.request.urlopen(osv_req, timeout=3.0) as osv_resp:
+                            osv_data = json.loads(osv_resp.read().decode())
+                            for v in osv_data.get("vulns", [])[:3]:
+                                osv_vulns.append({
+                                    "id": v.get("id"),
+                                    "summary": (v.get("summary") or v.get("details") or "Vulnerability")[:140]
+                                })
+                    except Exception:
+                        pass
+
+                all_vulns = osv_vulns or vulns[:2]
                 return {
                     "package": pkg_clean,
-                    "latest_version": info.get("version"),
+                    "pinned_version": pinned_version,
+                    "latest_version": latest,
+                    "outdated": bool(pinned_version and latest and pinned_version != latest),
                     "summary": (info.get("summary") or "")[:120],
                     "requires_python": info.get("requires_python"),
-                    "has_vulnerabilities": len(data.get("vulnerabilities", [])) > 0,
-                    "vulnerabilities": data.get("vulnerabilities", [])[:2],
+                    "has_vulnerabilities": len(all_vulns) > 0,
+                    "vulnerabilities": all_vulns,
                 }
 
         try:
             res = await loop.run_in_executor(_EXECUTOR, _fetch)
-            _PYPI_CACHE[pkg_clean] = res
+            _PYPI_CACHE[cache_key] = res
             return res
         except Exception as e:
             res = {"package": pkg_clean, "status": "not_found_or_private", "note": str(e)[:80]}
-            _PYPI_CACHE[pkg_clean] = res
+            _PYPI_CACHE[cache_key] = res
             return res
 
     async def _query_cve(self, keyword_or_cve: str) -> Dict[str, Any]:
-        """Online MCP Server 2: Public CVE Security Feed with in-memory caching."""
+        """Online MCP Server 2: OSV.dev + CIRCL CVE Security Feed with in-memory caching."""
         clean = keyword_or_cve.strip()
         if clean in _CVE_CACHE:
             return _CVE_CACHE[clean]
 
-        url = f"https://cve.circl.lu/api/search/{clean}" if not clean.startswith("CVE-") else f"https://cve.circl.lu/api/cve/{clean}"
         loop = asyncio.get_running_loop()
 
         def _fetch():
+            # 1. Try OSV.dev for PyPI package queries (fast & accurate for Python ecosystems)
+            if not clean.upper().startswith("CVE-"):
+                try:
+                    pkg_name = clean.split("==")[0].strip()
+                    payload = {"package": {"name": pkg_name, "ecosystem": "PyPI"}}
+                    if "==" in clean:
+                        payload["version"] = clean.split("==", 1)[1].strip()
+                    osv_req = urllib.request.Request(
+                        "https://api.osv.dev/v1/query",
+                        data=json.dumps(payload).encode(),
+                        headers={"Content-Type": "application/json", "User-Agent": "MultiMCP-Auditor/2.0"}
+                    )
+                    with urllib.request.urlopen(osv_req, timeout=3.0) as resp:
+                        osv_data = json.loads(resp.read().decode())
+                        vulns = osv_data.get("vulns", [])
+                        if vulns:
+                            first = vulns[0]
+                            aliases = first.get("aliases", [])
+                            cve_alias = next((a for a in aliases if a.startswith("CVE-")), first.get("id"))
+                            return {
+                                "cve_id": cve_alias,
+                                "total_advisories": len(vulns),
+                                "summary": (first.get("summary") or first.get("details") or "Advisory found")[:160]
+                            }
+                except Exception:
+                    pass
+
+            # 2. Fallback to CIRCL CVE API
+            url = f"https://cve.circl.lu/api/search/{clean}" if not clean.upper().startswith("CVE-") else f"https://cve.circl.lu/api/cve/{clean}"
             req = urllib.request.Request(url, headers={"User-Agent": "MultiMCP-Auditor/2.0"})
             with urllib.request.urlopen(req, timeout=3.0) as resp:
                 data = json.loads(resp.read().decode())
@@ -120,7 +186,7 @@ class MultiMCPHub:
                         "cvss": first.get("cvss", "N/A"),
                         "summary": (first.get("summary") or "Advisory found")[:160]
                     }
-                elif isinstance(data, dict):
+                elif isinstance(data, dict) and data.get("id"):
                     return {
                         "cve_id": data.get("id", clean),
                         "cvss": data.get("cvss", "N/A"),
@@ -188,17 +254,18 @@ class MultiMCPHub:
         secret_findings = []
         
         secret_patterns = [
-            (re.compile(r'(?:api[_-]?key|secret|token|password|auth_token)\s*[:=]\s*["\']([A-Za-z0-9_\-\.]{16,})["\']', re.IGNORECASE), "Credential Assignment"),
+            (re.compile(r'(?:api[_-]?key|secret[_-]?key|secret|token|password|auth_token)\s*[:=]\s*["\']?([A-Za-z0-9_\-\.]{16,})["\']?', re.IGNORECASE), "Credential Assignment"),
             (re.compile(r'-----BEGIN (?:RSA|OPENSSH|EC) PRIVATE KEY-----'), "Private Key PEM block"),
             (re.compile(r'ghp_[A-Za-z0-9]{36}'), "GitHub Personal Access Token"),
             (re.compile(r'xox[baprs]-[0-9a-zA-Z]{10,48}'), "Slack Token"),
             (re.compile(r'AKIA[0-9A-Z]{16}'), "AWS Access Key ID"),
         ]
 
-        # Scan files
+        # Resolve target path; if target_path is empty, '.', or matches workspace root name, scan workspace root
         files_to_check = []
-        if target_path:
-            p = workspace / target_path
+        clean_target = (target_path or "").strip().strip("/\\")
+        if clean_target and clean_target not in (".", workspace.name) and (workspace / clean_target).exists():
+            p = workspace / clean_target
             if p.is_file():
                 files_to_check.append(p)
             elif p.is_dir():
